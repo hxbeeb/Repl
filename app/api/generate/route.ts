@@ -1,6 +1,7 @@
 import { GoogleGenAI } from "@google/genai";
 import { NextResponse } from "next/server";
 import { CODEGEN_SYSTEM_PROMPT, parseGeneratedApp } from "@/lib/codegen";
+import { CONFIRMATION_SYSTEM_PROMPT } from "@/lib/confirmation";
 
 export const runtime = "nodejs";
 export const maxDuration = 120;
@@ -25,6 +26,22 @@ export async function POST(request: Request) {
     const allowedModels = ["gemini-2.5-flash", "gemini-2.5-pro"];
     const selectedModel = allowedModels.includes(model ?? "") ? model! : "gemini-2.5-flash";
 
+
+    //confirmation
+    const confirm=await ai.models.generateContent({
+      model: selectedModel,
+      contents:prompt.trim(),
+      config: {
+        systemInstruction: CONFIRMATION_SYSTEM_PROMPT,
+        temperature: 0.3,
+
+      },
+    })
+
+console.log(confirm.text?.trim());
+    //website
+    if(confirm.text?.trim()=="yes")
+    {
     const response = await ai.models.generateContent({
       model: selectedModel,
       contents: prompt.trim(),
@@ -46,6 +63,10 @@ export async function POST(request: Request) {
 
     const generated = parseGeneratedApp(text);
     return NextResponse.json(generated);
+  }
+  else{
+    return NextResponse.json({ error: "It only builds website." }, { status: 403 });
+  }
   } catch (error) {
     console.error("Generate API failed", error);
     return NextResponse.json(
