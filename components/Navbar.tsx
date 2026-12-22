@@ -23,6 +23,7 @@ export function Navbar() {
       <div style={{ flex: 1 }} />
 
       <div className="topbar-actions">
+        <Link href="/customize" className="topbar-link">Customize</Link>
         <Link href="/projects" className="topbar-link">Projects</Link>
         <Link href="/" className="btn btn-primary" style={{ height: 30, fontSize: 12 }}>
           + New

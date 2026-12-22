@@ -6,7 +6,9 @@ import { useRouter, useSearchParams } from "next/navigation";
 import Image from "next/image";
 import Link from "next/link";
 import hljs from "highlight.js";
-import type { GeneratedApp, ProgressState, RunResult } from "@/lib/types";
+import { DEFAULT_TECH_CONFIG, formatTechSummary, loadTechConfig } from "@/lib/tech-config";
+import { downloadFilesAsZip } from "@/lib/zip";
+import type { GeneratedApp, ProgressState, RunResult, TechConfig } from "@/lib/types";
 
 /* ── helpers ──────────────────────────────────────────── */
 
@@ -87,9 +89,14 @@ function BuilderInner() {
   const [instruction, setInstruction] = useState("");
   const [improving, setImproving] = useState(false);
   const [model, setModel] = useState<"gemini-2.5-flash" | "gemini-2.5-pro">("gemini-2.5-flash");
+  const [techConfig, setTechConfig] = useState<TechConfig>(DEFAULT_TECH_CONFIG);
   const [fixInfo, setFixInfo] = useState<{ attempt: number; message: string } | null>(null);
   const modelRef = useRef(model);
   modelRef.current = model;
+
+  useEffect(() => {
+    setTechConfig(loadTechConfig());
+  }, []);
 
   const isBusy = useMemo(
     () => ["generating", "sandbox", "installing", "starting", "fixing"].includes(progress),
@@ -293,7 +300,13 @@ function BuilderInner() {
 
     try {
       setProgress("generating");
-      const app = await postJson<GeneratedApp>("/api/generate", { prompt, model });
+      const currentTech = loadTechConfig();
+      setTechConfig(currentTech);
+      const app = await postJson<GeneratedApp>("/api/generate", {
+        prompt,
+        model,
+        techConfig: currentTech,
+      });
       setGenerated(app);
       setActiveFile(Object.keys(app.files).sort()[0] ?? "");
       await launchSandbox(app);
@@ -392,6 +405,16 @@ function BuilderInner() {
                 </a>
               )}
 
+              {/* download code as zip */}
+              <button
+                type="button"
+                className="btn btn-ghost"
+                title="Download project code as .zip"
+                onClick={() => generated && downloadFilesAsZip(generated.files, projectName || prompt.slice(0, 40))}
+              >
+                ↓ Download
+              </button>
+
               <div className="topbar-sep" />
 
               {/* auto-save status */}
@@ -408,6 +431,7 @@ function BuilderInner() {
           )}
 
           <div className="topbar-sep" />
+          <Link href="/customize" className="topbar-link">Customize</Link>
           <Link href="/projects" className="topbar-link">Projects</Link>
 
           {authStatus === "authenticated" && session ? (
@@ -449,21 +473,26 @@ function BuilderInner() {
               }}
             />
             <div className="landing-form-footer">
-              <div className="model-toggle">
-                <button
-                  type="button"
-                  className={`model-toggle-btn ${model === "gemini-2.5-flash" ? "active" : ""}`}
-                  onClick={() => setModel("gemini-2.5-flash")}
-                >
-                  Flash <span className="model-badge">Fast</span>
-                </button>
-                <button
-                  type="button"
-                  className={`model-toggle-btn ${model === "gemini-2.5-pro" ? "active" : ""}`}
-                  onClick={() => setModel("gemini-2.5-pro")}
-                >
-                  Pro <span className="model-badge">Smart</span>
-                </button>
+              <div style={{ display: "flex", alignItems: "center", gap: 10, flexWrap: "wrap" }}>
+                <div className="model-toggle">
+                  <button
+                    type="button"
+                    className={`model-toggle-btn ${model === "gemini-2.5-flash" ? "active" : ""}`}
+                    onClick={() => setModel("gemini-2.5-flash")}
+                  >
+                    Flash <span className="model-badge">Fast</span>
+                  </button>
+                  <button
+                    type="button"
+                    className={`model-toggle-btn ${model === "gemini-2.5-pro" ? "active" : ""}`}
+                    onClick={() => setModel("gemini-2.5-pro")}
+                  >
+                    Pro <span className="model-badge">Smart</span>
+                  </button>
+                </div>
+                <Link href="/customize" className="stack-pill" title="Customize frontend, backend, or mobile stack">
+                  ⚙ {formatTechSummary(techConfig)}
+                </Link>
               </div>
               <button
                 type="submit"

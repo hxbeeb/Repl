@@ -143,9 +143,12 @@ function findErrors(log: string, signatures: string[]): string | null {
   return hits.length ? hits.slice(-20).join("\n") : null;
 }
 
-// Is a node process running server.js still alive?
+// Is a backend process still alive?
 async function isBackendAlive(sandbox: Sandbox): Promise<boolean> {
-  const r = await run(sandbox, `pgrep -f "node .*server.js" > /dev/null && echo alive || echo dead`);
+  const r = await run(
+    sandbox,
+    `pgrep -f "node .*server.js|uvicorn |python3 .*app.py" > /dev/null && echo alive || echo dead`
+  );
   return r.stdout.includes("alive");
 }
 
@@ -240,9 +243,16 @@ export async function POST(request: Request) {
     for (const [filename, content] of Object.entries(body.files)) {
       const safeName = filename.replace(/^\/+/, "");
       let patched = patchContent(String(typeof content === "object" ? JSON.stringify(content, null, 2) : content), backendUrl);
-      if (safeName === "vite.config.js" || safeName === "vite.config.ts") {
-        patched = FORCED_VITE_CONFIG;
+      const isRootViteConfig = safeName === "vite.config.js" || safeName === "vite.config.ts";
+      if (isRootViteConfig) {
         hasViteConfig = true;
+        // Only force the React+Vite config when it is actually a React Vite app
+        if (patched.includes("@vitejs/plugin-react")) {
+          patched = FORCED_VITE_CONFIG;
+        }
+      }
+      if ((safeName === "frontend/vite.config.js" || safeName === "frontend/vite.config.ts") && patched.includes("@vitejs/plugin-react")) {
+        patched = FORCED_VITE_CONFIG;
       }
       // Ensure nested dirs exist
       const dir = safeName.includes("/") ? safeName.split("/").slice(0, -1).join("/") : "";
@@ -274,16 +284,17 @@ export async function POST(request: Request) {
 
     // Start all processes — capture logs to files so we can read errors on failure
     const cmds = body.start_commands.map((cmd: string) => normalizeStartCmd(cmd));
-    const hasFrontendCmd = cmds.some((c: string) => /vite|http\.server|3000/.test(c));
-    if (!hasFrontendCmd && body.files["index.html"] && !body.files["src/main.jsx"]) {
+    const hasFrontendCmd = cmds.some((c: string) => /vite|next dev|expo|http\.server|3000/.test(c));
+    if (!hasFrontendCmd && body.files["index.html"] && !body.files["src/main.jsx"] && !body.files["src/main.js"]) {
       cmds.push("python3 -m http.server 3000 --bind 0.0.0.0");
     }
 
     console.log("[run] starting commands:", cmds);
 
     for (const cmd of cmds) {
-      const isFrontend = /\bvite\b/.test(cmd);
-      const finalCmd = isFrontend
+      const isFrontend = /\b(vite|next dev|expo|http\.server)\b|3000/.test(cmd);
+      const isScopedCmd = /^cd\s+/.test(cmd);
+      const finalCmd = /\bvite\b/.test(cmd) && !isScopedCmd
         ? `npx vite --config ${WORKDIR}/vite.config.js --host 0.0.0.0 --port 3000`
         : cmd;
       const logFile = isFrontend ? FE_LOG : BE_LOG;
@@ -324,7 +335,14 @@ export async function POST(request: Request) {
     const backendReady = await waitForPort(sandbox, 8000, 10_000);
 
     // Port is open — now check whether the app actually compiled / runs without errors.
-    const hasBackend = !!body.files["server.js"];
+    const hasBackend = [
+      "server.js",
+      "main.py",
+      "app.py",
+      "backend/server.js",
+      "backend/main.py",
+      "backend/app.py",
+    ].some((p) => Boolean(body.files[p]));
     const runtimeError = await detectRuntimeErrors(sandbox, hasBackend);
     if (runtimeError) {
       console.log("[run] runtime error detected:\n", runtimeError);

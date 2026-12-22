@@ -1,32 +1,34 @@
 import { GoogleGenAI } from "@google/genai";
 import { NextResponse } from "next/server";
+import { buildStackContext } from "@/lib/prompts";
 import type { GeneratedApp } from "@/lib/types";
 
 export const runtime = "nodejs";
 export const maxDuration = 120;
 
-const FIX_SYSTEM_PROMPT = `You are an expert debugger fixing a React + Vite + Express app that FAILED to start.
+const FIX_SYSTEM_PROMPT = `You are an expert debugger fixing an application that FAILED to start.
 
-You will receive the current files, the error, and sandbox logs. Find the root cause and fix it.
+You will receive the stack summary, current files, the error, and sandbox logs. Find the root cause and fix it.
 Return ONLY the files you need to change — NOT the whole codebase.
 
 Common causes:
-- Missing dependency in package.json → add it to "dependencies" and return package.json
+- Missing dependency in package.json or requirements.txt → add it in the right directory and return that file
 - Import of a file/export that doesn't exist, or wrong path/extension
-- Syntax error in a .jsx/.js file
-- Wrong React or react-router-dom API usage
-- server.js crashes at startup (bad import, throw, port conflict)
+- Syntax error in a source file
+- Wrong framework/router/React Native API usage
+- Backend crashes at startup (bad import, throw, port conflict, missing CORS)
 
 RULES:
-- Keep the stack: React + Vite (port 3000), Express (port 8000).
+- STRICTLY keep the existing stack and directory structure (single root vs separated frontend/ or mobile/ and backend/).
 - Return each changed file IN FULL (complete content), not diffs.
-- If you add a package, return the updated package.json.
+- If you add a package, return the updated package.json / requirements.txt.
+- Preserve existing install_commands and start_commands unless fixing them is the root cause.
 
 OUTPUT FORMAT — return ONLY valid JSON, no markdown fences, no commentary:
 {
   "changed_files": { "path/to/file": "full corrected content", ... },
-  "install_commands": ["npm install"],
-  "start_commands": ["node server.js", "npx vite --host 0.0.0.0 --port 3000"]
+  "install_commands": ["..."],
+  "start_commands": ["..."]
 }
 
 Keep changed_files MINIMAL — only the files needed to fix the error. Ensure the JSON is complete and valid: close every string and bracket, never stop mid-file.`;
@@ -84,7 +86,8 @@ export async function POST(request: Request) {
       .map(([name, content]) => `### ${name}\n\`\`\`\n${content}\n\`\`\``)
       .join("\n\n");
 
-    const prompt = `Current files:\n\n${filesBlock}\n\n═══ ERROR ═══\n${error ?? "Unknown error"}\n\n═══ SANDBOX LOGS ═══\n${(logs ?? "(no logs)").slice(-4000)}\n\nDiagnose the root cause and return ONLY the changed files to fix it.`;
+    const stackContext = buildStackContext(current.meta);
+    const prompt = `Stack:\n${stackContext}\n\nCurrent files:\n\n${filesBlock}\n\n═══ ERROR ═══\n${error ?? "Unknown error"}\n\n═══ SANDBOX LOGS ═══\n${(logs ?? "(no logs)").slice(-4000)}\n\nDiagnose the root cause and return ONLY the changed files to fix it.`;
 
     const ai = new GoogleGenAI({ apiKey: process.env.GEMINI_API_KEY });
     const allowedModels = ["gemini-2.5-flash", "gemini-2.5-pro"];
@@ -114,6 +117,7 @@ export async function POST(request: Request) {
       files: mergedFiles,
       install_commands: fix.install_commands ?? current.install_commands,
       start_commands: fix.start_commands ?? current.start_commands,
+      ...(current.meta ? { meta: current.meta } : {}),
     };
 
     return NextResponse.json(result);

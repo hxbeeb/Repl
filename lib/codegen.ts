@@ -256,7 +256,10 @@ function tryParseJson(raw: string): unknown {
   throw new Error("The model did not return a valid JSON object. The response may have been truncated.");
 }
 
-export function parseGeneratedApp(text: string): GeneratedApp {
+export function parseGeneratedApp(
+  text: string,
+  defaults?: { install_commands?: string[]; start_commands?: string[] }
+): GeneratedApp {
   const parsed = tryParseJson(text);
 
   if (!parsed || typeof parsed !== "object") {
@@ -282,12 +285,12 @@ export function parseGeneratedApp(text: string): GeneratedApp {
     })
   );
 
-  // Default commands for the React+Vite+Express stack — used when the response was
-  // truncated before the command arrays (they come after "files" in the output).
-  const DEFAULT_INSTALL = ["npm install"];
-  const DEFAULT_START = ["node server.js", "npx vite --host 0.0.0.0 --port 3000"];
+  // Default commands used when the response was truncated before the command arrays
+  // (they come after "files" in the output).
+  const DEFAULT_INSTALL = defaults?.install_commands ?? ["npm install"];
+  const DEFAULT_START = defaults?.start_commands ?? ["node server.js", "npx vite --host 0.0.0.0 --port 3000"];
 
-  const install = Array.isArray(candidate.install_commands) && candidate.install_commands.length
+  const install = Array.isArray(candidate.install_commands)
     ? candidate.install_commands.map(String)
     : DEFAULT_INSTALL;
 

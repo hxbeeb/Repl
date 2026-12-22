@@ -1,28 +1,30 @@
 import { GoogleGenAI } from "@google/genai";
 import { NextResponse } from "next/server";
+import { buildStackContext } from "@/lib/prompts";
 import type { GeneratedApp } from "@/lib/types";
 
 export const runtime = "nodejs";
 export const maxDuration = 120;
 
-const EDIT_SYSTEM_PROMPT = `You are an expert full-stack developer editing an existing React + Vite + Express app.
+const EDIT_SYSTEM_PROMPT = `You are an expert full-stack developer editing an existing application.
 
-You will receive the current files and an instruction. Apply the change and return ONLY the files you actually create, modify, or need to delete — NOT the whole codebase.
+You will receive the current stack summary, current files, and an instruction. Apply the change and return ONLY the files you actually create, modify, or need to delete — NOT the whole codebase.
 
 RULES:
-- Keep the same stack: React + Vite (port 3000), Express (port 8000), react-router-dom for routing.
-- Frontend talks to backend via the BACKEND_URL constant; never hardcode localhost.
-- If you ADD a npm package, you MUST also return the updated package.json with it in "dependencies".
-- If you ADD a new page/component, return that new file AND any file that imports it (e.g. App.jsx routes, Navbar.jsx links).
+- STRICTLY preserve the existing tech stack, framework, and directory structure (single root vs separated frontend/ or mobile/ and backend/).
+- If there is a backend, frontend/mobile talks to it via the BACKEND_URL constant; never hardcode localhost.
+- If you ADD a package, you MUST also return the updated package.json (or requirements.txt) in the correct directory.
+- If you ADD a new page/screen/component, return that new file AND any file that imports/registers it (router, App, Navbar, etc.).
 - Return files in full (complete content), not diffs or partial snippets.
 - To delete a file, include its name in the "deleted" array.
+- Preserve the existing install_commands and start_commands unless a change strictly requires updating them.
 
 OUTPUT FORMAT — return ONLY valid JSON, no markdown fences, no commentary:
 {
-  "changed_files": { "path/to/file.jsx": "full new content", ... },
-  "deleted": ["path/to/removed.jsx"],
-  "install_commands": ["npm install"],
-  "start_commands": ["node server.js", "npx vite --host 0.0.0.0 --port 3000"]
+  "changed_files": { "path/to/file": "full new content", ... },
+  "deleted": ["path/to/removed"],
+  "install_commands": ["..."],
+  "start_commands": ["..."]
 }
 
 Keep changed_files MINIMAL — only what the instruction actually touches. Ensure the JSON is complete and valid: close every string and bracket, never stop mid-file.`;
@@ -83,7 +85,8 @@ export async function POST(request: Request) {
       .map(([name, content]) => `### ${name}\n\`\`\`\n${content}\n\`\`\``)
       .join("\n\n");
 
-    const prompt = `Current files:\n\n${filesBlock}\n\nInstruction: ${instruction.trim()}\n\nReturn ONLY the changed/new files (and any file that must change to support them).`;
+    const stackContext = buildStackContext(current.meta);
+    const prompt = `Stack:\n${stackContext}\n\nCurrent files:\n\n${filesBlock}\n\nInstruction: ${instruction.trim()}\n\nReturn ONLY the changed/new files (and any file that must change to support them).`;
 
     const ai = new GoogleGenAI({ apiKey: process.env.GEMINI_API_KEY });
     const allowedModels = ["gemini-2.5-flash", "gemini-2.5-pro"];
@@ -117,6 +120,7 @@ export async function POST(request: Request) {
       files: mergedFiles,
       install_commands: edit.install_commands ?? current.install_commands,
       start_commands: edit.start_commands ?? current.start_commands,
+      ...(current.meta ? { meta: current.meta } : {}),
     };
 
     return NextResponse.json(result);
