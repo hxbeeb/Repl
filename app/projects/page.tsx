@@ -4,12 +4,12 @@ import { useEffect, useState } from "react";
 import { useSession, signIn } from "next-auth/react";
 import Link from "next/link";
 import { Navbar } from "@/components/Navbar";
+import { ProjectCover } from "@/components/ProjectCover";
 
 type ProjectSummary = {
   id: string;
   name: string;
   prompt: string;
-  frontendUrl: string | null;
   createdAt: string;
   updatedAt: string;
 };
@@ -17,6 +17,7 @@ type ProjectSummary = {
 export default function ProjectsPage() {
   const { data: session, status } = useSession();
   const [projects, setProjects] = useState<ProjectSummary[]>([]);
+  const [error, setError] = useState("");
   const [loading, setLoading] = useState(true);
   const [deleting, setDeleting] = useState<string | null>(null);
   const [confirmId, setConfirmId] = useState<string | null>(null);
@@ -24,9 +25,9 @@ export default function ProjectsPage() {
   useEffect(() => {
     if (status !== "authenticated") return;
     fetch("/api/projects")
-      .then((r) => r.json())
-      .then((d) => setProjects(Array.isArray(d) ? d : []))
-      .catch(console.error)
+      .then((r) => { if (!r.ok) throw new Error(); return r.json(); })
+      .then(setProjects)
+      .catch(() => setError("Your projects could not be loaded. Refresh to try again."))
       .finally(() => setLoading(false));
   }, [status]);
 
@@ -35,39 +36,35 @@ export default function ProjectsPage() {
     setDeleting(confirmId);
     setConfirmId(null);
     try {
-      await fetch(`/api/projects/${confirmId}`, { method: "DELETE" });
+      const res = await fetch(`/api/projects/${confirmId}`, { method: "DELETE" });
+      if (!res.ok) throw new Error();
       setProjects((p) => p.filter((x) => x.id !== confirmId));
+      setError("");
+    } catch {
+      setError("The project could not be deleted. Try again.");
     } finally {
       setDeleting(null);
     }
   }
 
-  if (status === "loading") {
-    return (
-      <>
-        <Navbar />
-        <div className="projects-page">
-          <div className="projects-inner">
-            <div className="projects-loading">Loading…</div>
-          </div>
-        </div>
-      </>
-    );
-  }
+  const confirming = projects.find((p) => p.id === confirmId);
 
-  if (!session) {
+  useEffect(() => {
+    if (!confirmId) return;
+    const onKey = (e: KeyboardEvent) => { if (e.key === "Escape") setConfirmId(null); };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [confirmId]);
+
+  if (status !== "loading" && !session) {
     return (
       <>
         <Navbar />
-        <div className="projects-page">
-          <div className="auth-gate">
-            <h2>Sign in to see your projects</h2>
-            <p>All your saved apps will appear here.</p>
-            <button className="btn btn-primary btn-lg" onClick={() => signIn("google")}>
-              Sign in with Google
-            </button>
-          </div>
-        </div>
+        <main className="page empty">
+          <h1>Your projects live here</h1>
+          <p>Sign in to see the apps you&apos;ve made and keep working on them.</p>
+          <button type="button" className="btn btn-primary btn-lg" onClick={() => signIn("google")}>Sign in with Google</button>
+        </main>
       </>
     );
   }
@@ -75,70 +72,53 @@ export default function ProjectsPage() {
   return (
     <>
       <Navbar />
-      <div className="projects-page">
-        <div className="projects-inner">
-          <div className="projects-page-header">
-            <div>
-              <h1>My Projects</h1>
-              <p>{projects.length} saved app{projects.length !== 1 ? "s" : ""}</p>
-            </div>
-            <Link href="/" className="btn btn-primary btn-lg">+ New project</Link>
-          </div>
-
-          {loading ? (
-            <div className="projects-loading">Loading projects…</div>
-          ) : projects.length === 0 ? (
-            <div className="projects-empty">
-              <span style={{ fontSize: 40 }}>🚀</span>
-              <h3>No projects yet</h3>
-              <p>Build your first app and save it from the editor.</p>
-              <Link href="/" className="btn btn-primary btn-lg">Build something</Link>
-            </div>
-          ) : (
-            <div className="projects-grid">
-              {projects.map((p) => (
-                <article key={p.id} className="project-card">
-                  <div>
-                    <div className="project-card-name">{p.name}</div>
-                    <div className="project-card-prompt" style={{ marginTop: 6 }}>{p.prompt}</div>
-                  </div>
-                  <div className="project-card-meta">
-                    <time className="project-card-date">
-                      {new Date(p.updatedAt).toLocaleDateString(undefined, {
-                        month: "short", day: "numeric", year: "numeric",
-                      })}
-                    </time>
-                  </div>
-                  <div className="project-card-actions">
-                    <Link href={`/?project=${p.id}`} className="btn btn-secondary">Open</Link>
-                    {p.frontendUrl && (
-                      <a href={p.frontendUrl} target="_blank" rel="noreferrer" className="btn btn-ghost">
-                        ↗ Preview
-                      </a>
-                    )}
-                    <button
-                      className="btn btn-danger"
-                      disabled={deleting === p.id}
-                      onClick={() => setConfirmId(p.id)}
-                    >
-                      {deleting === p.id ? "…" : "Delete"}
-                    </button>
-                  </div>
-                </article>
-              ))}
-            </div>
-          )}
+      <main className="page">
+        <div className="page-head">
+          <h1>Your projects</h1>
+          <Link href="/" className="btn btn-primary btn-lg">New project</Link>
         </div>
-      </div>
 
-      {confirmId && (
+        {error && <p className="notice notice-bad" role="alert">{error}</p>}
+
+        {status === "loading" || loading ? (
+          <p className="quiet" role="status">Loading your projects…</p>
+        ) : projects.length === 0 ? (error ? null :
+          <div className="empty">
+            <h2>Nothing here yet</h2>
+            <p>Apps you build are saved here automatically.</p>
+          </div>
+        ) : (
+          <ul className="projects">
+            {projects.map((p) => (
+              <li key={p.id} className="project">
+                <Link href={`/?project=${p.id}`} className="project-open">
+                  <ProjectCover id={p.id} name={p.name} />
+                  <span className="project-name">{p.name}</span>
+                  <span className="project-prompt">{p.prompt}</span>
+                </Link>
+                <div className="project-foot">
+                  <time dateTime={p.updatedAt}>
+                    {new Date(p.updatedAt).toLocaleDateString(undefined, { month: "short", day: "numeric", year: "numeric" })}
+                  </time>
+                  <button type="button" className="btn btn-quiet" disabled={deleting === p.id}
+                    aria-label={`Delete ${p.name}`} onClick={() => setConfirmId(p.id)}>
+                    {deleting === p.id ? "Deleting…" : "Delete"}
+                  </button>
+                </div>
+              </li>
+            ))}
+          </ul>
+        )}
+      </main>
+
+      {confirming && (
         <div className="modal-backdrop" onClick={() => setConfirmId(null)}>
-          <div className="modal-box" onClick={(e) => e.stopPropagation()}>
-            <h3>Delete project?</h3>
-            <p>This cannot be undone. The project and all its code will be permanently removed.</p>
+          <div className="modal" role="alertdialog" aria-modal="true" aria-labelledby="delete-title" onClick={(e) => e.stopPropagation()}>
+            <h2 id="delete-title">Delete “{confirming.name}”?</h2>
+            <p>The app and its code will be gone for good.</p>
             <div className="modal-actions">
-              <button className="btn btn-secondary" onClick={() => setConfirmId(null)}>Cancel</button>
-              <button className="btn btn-danger" onClick={handleDelete}>Delete</button>
+              <button type="button" className="btn btn-soft" autoFocus onClick={() => setConfirmId(null)}>Keep it</button>
+              <button type="button" className="btn btn-danger" onClick={handleDelete}>Delete project</button>
             </div>
           </div>
         </div>

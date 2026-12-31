@@ -1,84 +1,39 @@
 import { NextResponse } from "next/server";
-import { auth } from "@/auth";
 import { db } from "@/lib/db";
+import { fail, readJson, requireUser } from "@/lib/guard";
+import { projectFields } from "@/lib/project-input";
+import { stopSandbox } from "@/lib/sandbox";
 
 export const runtime = "nodejs";
 
-// GET /api/projects/:id — fetch full project (including files for re-launch)
-export async function GET(
-  _request: Request,
-  { params }: { params: { id: string } }
-) {
-  const session = await auth();
-  if (!session?.user?.id) {
-    return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
-  }
+type Context = { params: Promise<{ id: string }> };
 
-  const project = await db.project.findFirst({
-    where: { id: params.id, userId: session.user.id },
-  });
-
-  if (!project) {
-    return NextResponse.json({ error: "Not found" }, { status: 404 });
-  }
-
-  return NextResponse.json(project);
+export async function GET(_request: Request, { params }: Context) {
+  const user = await requireUser();
+  if ("response" in user) return user.response;
+  const project = await db.project.findFirst({ where: { id: (await params).id, userId: user.userId } });
+  return project ? NextResponse.json(project) : fail("Project not found.", 404);
 }
 
-// PATCH /api/projects/:id — update sandbox URL after re-launch
-export async function PATCH(
-  request: Request,
-  { params }: { params: { id: string } }
-) {
-  const session = await auth();
-  if (!session?.user?.id) {
-    return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
-  }
-
-  const project = await db.project.findFirst({
-    where: { id: params.id, userId: session.user.id },
+export async function PATCH(request: Request, { params }: Context) {
+  const user = await requireUser();
+  if ("response" in user) return user.response;
+  const fields = projectFields(await readJson(request));
+  if (!fields) return fail("Invalid project data.", 400);
+  const { count } = await db.project.updateMany({
+    where: { id: (await params).id, userId: user.userId },
+    data: fields,
   });
-
-  if (!project) {
-    return NextResponse.json({ error: "Not found" }, { status: 404 });
-  }
-
-  const body = await request.json();
-  const updated = await db.project.update({
-    where: { id: params.id },
-    data: {
-      name: body.name ?? project.name,
-      prompt: body.prompt ?? project.prompt,
-      files: body.files ?? project.files,
-      installCommands: body.installCommands ?? project.installCommands,
-      startCommands: body.startCommands ?? project.startCommands,
-      sandboxId: body.sandboxId ?? project.sandboxId,
-      frontendUrl: body.frontendUrl ?? project.frontendUrl,
-    },
-  });
-
-  return NextResponse.json(updated);
+  return count ? NextResponse.json({ ok: true }) : fail("Project not found.", 404);
 }
 
-// DELETE /api/projects/:id
-export async function DELETE(
-  _request: Request,
-  { params }: { params: { id: string } }
-) {
-  const session = await auth();
-  if (!session?.user?.id) {
-    return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
-  }
-
-  const project = await db.project.findFirst({
-    where: { id: params.id, userId: session.user.id },
-  });
-
-  if (!project) {
-    return NextResponse.json({ error: "Not found" }, { status: 404 });
-  }
-
-  await db.project.delete({ where: { id: params.id } });
-
+export async function DELETE(_request: Request, { params }: Context) {
+  const user = await requireUser();
+  if ("response" in user) return user.response;
+  const where = { id: (await params).id, userId: user.userId };
+  const project = await db.project.findFirst({ where, select: { sandboxId: true } });
+  if (!project) return fail("Project not found.", 404);
+  await db.project.deleteMany({ where });
+  if (project.sandboxId) void stopSandbox(project.sandboxId, user.userId).catch(() => {});
   return NextResponse.json({ ok: true });
 }

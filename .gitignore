@@ -6,3 +6,6 @@ out
 .env
 
 /lib/generated/prisma
+
+.DS_Store
+*.tsbuildinfo

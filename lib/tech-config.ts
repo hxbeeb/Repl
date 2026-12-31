@@ -13,35 +13,33 @@ export type TechOption<T extends string> = {
   id: T;
   label: string;
   description: string;
-  badge?: string;
 };
 
 export const FRONTEND_OPTIONS: TechOption<FrontendTech>[] = [
   {
     id: "react-vite",
     label: "React + Vite",
-    description: "Fast SPA with React 18, react-router-dom v6, and Vite dev server.",
-    badge: "Default",
+    description: "The most popular choice. Quick and works for almost anything.",
   },
   {
     id: "nextjs",
     label: "Next.js",
-    description: "App Router architecture with React Server & Client Components.",
+    description: "React for bigger sites, and pages that search engines should find.",
   },
   {
     id: "vue-vite",
     label: "Vue 3 + Vite",
-    description: "Composition API with Vue Router and single-file components.",
+    description: "Tidy, readable code that is easy to pick up.",
   },
   {
     id: "svelte-vite",
     label: "Svelte + Vite",
-    description: "Lightweight reactive components with Vite bundling.",
+    description: "Small, fast pages with very little code.",
   },
   {
     id: "html-css-js",
     label: "HTML / CSS / JS",
-    description: "Zero-framework vanilla web app served cleanly via HTTP.",
+    description: "No framework. Best for simple pages you can host anywhere.",
   },
 ];
 
@@ -49,47 +47,45 @@ export const BACKEND_OPTIONS: TechOption<BackendTech>[] = [
   {
     id: "node-express",
     label: "Node.js + Express",
-    description: "REST API with Express, CORS, and ES modules on port 8000.",
-    badge: "Default",
+    description: "JavaScript on the server. Simple and widely used.",
   },
   {
     id: "node-fastify",
     label: "Node.js + Fastify",
-    description: "High-performance schema-friendly Node API server on port 8000.",
+    description: "Like Express, but faster under heavy use.",
   },
   {
     id: "python-fastapi",
     label: "Python + FastAPI",
-    description: "Typed async API with Pydantic models and Uvicorn on port 8000.",
+    description: "Python with built-in data checks and API docs.",
   },
   {
     id: "python-flask",
     label: "Python + Flask",
-    description: "Clean Python REST API with flask-cors on port 8000.",
+    description: "Small, classic Python server.",
   },
   {
     id: "none",
-    label: "No Backend",
-    description: "Frontend-only app using local state and mock data.",
+    label: "No backend",
+    description: "Everything stays on the visitor's own device.",
   },
 ];
 
 export const SPLIT_MODE_OPTIONS: TechOption<SplitMode>[] = [
   {
     id: "auto",
-    label: "Auto (Recommended)",
-    description: "Separates frontend/ and backend/ only when you ask for a large, complicated app.",
-    badge: "Default",
+    label: "Automatic",
+    description: "Repl splits the code into folders only when the app is large.",
   },
   {
     id: "single",
-    label: "Always Single Folder",
-    description: "Keep frontend and backend files together at the project root.",
+    label: "One folder",
+    description: "Everything in one place, whatever the size.",
   },
   {
     id: "split",
-    label: "Always Separate Folders",
-    description: "Always scaffold dedicated frontend/ and backend/ directories.",
+    label: "Separate folders",
+    description: "Always a frontend/ folder and a backend/ folder.",
   },
 ];
 
@@ -139,10 +135,10 @@ export function saveTechConfig(config: TechConfig): void {
 
 export function formatTechSummary(config: TechConfig): string {
   const client = config.mobileEnabled
-    ? "React Native (Mobile)"
+    ? "React Native"
     : FRONTEND_OPTIONS.find((o) => o.id === config.frontend)?.label ?? "React + Vite";
   const server =
     BACKEND_OPTIONS.find((o) => o.id === config.backend)?.label ?? "Node.js + Express";
-  if (config.backend === "none") return `${client} · Frontend only`;
+  if (config.backend === "none") return `${client} · no backend`;
   return `${client} · ${server}`;
 }

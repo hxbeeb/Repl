@@ -2,6 +2,10 @@
  * Minimal, zero-dependency browser ZIP builder (PKZIP 2.0, STORE method).
  * Preserves nested folder paths (e.g. "frontend/src/App.jsx", "backend/server.js").
  */
+import { safePath } from "@/lib/stack";
+
+/** 1 January 2026. Zero is not a valid ZIP date and some tools reject it. */
+const DOS_DATE = ((2026 - 1980) << 9) | (1 << 5) | 1;
 
 const CRC32_TABLE = (() => {
   const table = new Uint32Array(256);
@@ -23,7 +27,7 @@ function crc32(bytes: Uint8Array): number {
   return (crc ^ 0xffffffff) >>> 0;
 }
 
-export function buildZipBlob(files: Record<string, string>): Blob {
+export function buildZipBlob(files: Record<string, string | Uint8Array>): Blob {
   const encoder = new TextEncoder();
   const localParts: Uint8Array[] = [];
   const centralParts: Uint8Array[] = [];
@@ -32,11 +36,11 @@ export function buildZipBlob(files: Record<string, string>): Blob {
   const entries = Object.entries(files).sort(([a], [b]) => a.localeCompare(b));
 
   for (const [rawPath, content] of entries) {
-    const cleanPath = rawPath.replace(/^\/+/, "");
+    const cleanPath = safePath(rawPath);
     if (!cleanPath) continue;
 
     const nameBytes = encoder.encode(cleanPath);
-    const dataBytes = encoder.encode(content);
+    const dataBytes = typeof content === "string" ? encoder.encode(content) : content;
     const checksum = crc32(dataBytes);
     const size = dataBytes.length;
 
@@ -48,7 +52,7 @@ export function buildZipBlob(files: Record<string, string>): Blob {
     lv.setUint16(6, 0x0800, true); // UTF-8 filename flag
     lv.setUint16(8, 0, true); // compression: STORE
     lv.setUint16(10, 0, true); // mod time
-    lv.setUint16(12, 0, true); // mod date
+    lv.setUint16(12, DOS_DATE, true); // mod date
     lv.setUint32(14, checksum, true);
     lv.setUint32(18, size, true); // compressed size
     lv.setUint32(22, size, true); // uncompressed size
@@ -67,7 +71,7 @@ export function buildZipBlob(files: Record<string, string>): Blob {
     cv.setUint16(8, 0x0800, true); // UTF-8 filename flag
     cv.setUint16(10, 0, true); // compression: STORE
     cv.setUint16(12, 0, true); // mod time
-    cv.setUint16(14, 0, true); // mod date
+    cv.setUint16(14, DOS_DATE, true); // mod date
     cv.setUint32(16, checksum, true);
     cv.setUint32(20, size, true);
     cv.setUint32(24, size, true);
@@ -118,7 +122,7 @@ export function slugifyFilename(name: string): string {
   );
 }
 
-export function downloadFilesAsZip(files: Record<string, string>, projectName?: string): void {
+export function downloadFilesAsZip(files: Record<string, string | Uint8Array>, projectName?: string): void {
   const blob = buildZipBlob(files);
   const url = URL.createObjectURL(blob);
   const a = document.createElement("a");

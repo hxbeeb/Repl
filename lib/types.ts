@@ -7,6 +7,9 @@ export type FrontendTech =
   | "svelte-vite"
   | "html-css-js";
 
+/** What a project's client can be: a web frontend, or React Native for mobile. */
+export type ClientTech = FrontendTech | "react-native";
+
 export type BackendTech =
   | "node-express"
   | "node-fastify"
@@ -33,6 +36,8 @@ export type GeneratedApp = {
     mobile?: boolean;
     split?: boolean;
     complexity?: "simple" | "complex";
+    /** Gemini model that actually answered (may be a fallback). */
+    model?: string;
   };
 };
 
@@ -46,8 +51,6 @@ export type RunResult = {
 export type ProgressState =
   | "idle"
   | "generating"
-  | "sandbox"
-  | "installing"
   | "starting"
   | "fixing"
   | "ready"

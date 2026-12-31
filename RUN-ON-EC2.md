@@ -54,7 +54,7 @@ echo 'export KUBECONFIG=~/.kube/config' >> ~/.bashrc
 kubectl get nodes      # should show the node as Ready
 ```
 
-k3s ships with **Traefik** as its ingress controller (not nginx). See step 7.
+See step 7 for how the app is exposed.
 
 ---
 
@@ -137,24 +137,16 @@ plugins, create your admin user.
 
 ---
 
-## 7. Expose the app (Traefik ingress on k3s)
+## 7. Expose the app
 
-k3s uses Traefik, not nginx, so the provided `k8s/ingress.yaml`
-(`ingressClassName: nginx`) won't match. Quickest options:
-
-**Option A — Traefik ingress** (edit ingress class):
-```bash
-sed 's/ingressClassName: nginx/ingressClassName: traefik/' k8s/ingress.yaml | kubectl apply -f -
-```
-
-**Option B — skip ingress, expose the Service directly** on port 80:
-```bash
-kubectl -n repl patch svc repl -p '{"spec":{"type":"LoadBalancer"}}'
-```
-k3s's built-in ServiceLB will bind the node's port 80.
+`k8s/service.yaml` publishes the app on port 80 of the node (NodePort 80).
+[`scripts/setup-amazonlinux-native.sh`](scripts/setup-amazonlinux-native.sh)
+sets k3s up for this: Traefik off, NodePort range widened to include 80.
 
 Then point DNS: an **A record** for `repl.habeebsaleh.dev` → your EC2 public IP.
-For TLS, install cert-manager or use Traefik's Let's Encrypt resolver.
+Google sign-in needs HTTPS on a public domain, so put a TLS proxy (Cloudflare,
+Caddy or a load balancer) in front, and allow requests of up to 10 minutes on
+`/api/generate` and `/api/run`: builds can take that long.
 
 ---
 
@@ -175,9 +167,7 @@ automatically.
 ## If memory is the problem (likely on 2GB)
 
 - Confirm swap is on (`free -h`).
-- Deploy at **1 replica**: the pipeline's k3s deploy already works, but you can
-  also run `IMAGE=docker.io/hxbeeb/repl:latest ./k8s/ec2/patch.sh` to apply a
-  trimmed 1-replica, low-resource version directly.
+- Deploy at **1 replica**: set `replicas: 1` in `k8s/deployment.yaml`.
 - Consider building images **off-box** (your laptop or GitHub Actions) and let
   EC2 only run k3s + deploy. That removes the heaviest step from the small node.
 ```

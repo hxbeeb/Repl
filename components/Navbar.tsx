@@ -3,47 +3,53 @@
 import { useSession, signIn, signOut } from "next-auth/react";
 import Link from "next/link";
 import Image from "next/image";
+import { usePathname } from "next/navigation";
 
-export function Navbar() {
+export function BrandMark({ size = 28 }: { size?: number }) {
+  return (
+    <svg width={size} height={size} viewBox="0 0 24 24" aria-hidden="true">
+      <rect width="24" height="24" rx="8" fill="#FFB31A" />
+      <g fill="#2B1D12">
+        <rect x="9.25" y="4" width="5.5" height="5.5" rx="2" />
+        <rect x="4" y="9.25" width="5.5" height="5.5" rx="2" />
+        <rect x="14.5" y="9.25" width="5.5" height="5.5" rx="2" />
+        <rect x="9.25" y="14.5" width="5.5" height="5.5" rx="2" />
+      </g>
+    </svg>
+  );
+}
+
+/** Site header. `onHome` lets the builder reset itself; `children` are its project controls. */
+export function Navbar({ onHome, children }: { onHome?: () => void; children?: React.ReactNode }) {
   const { data: session, status } = useSession();
+  const pathname = usePathname();
+  const link = (href: string, label: string) => (
+    <Link href={href} className="nav-link" aria-current={pathname === href ? "page" : undefined}>{label}</Link>
+  );
 
   return (
-    <header className="topbar">
-      <Link href="/" className="topbar-brand">
-        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg">
-          <rect width="24" height="24" rx="5" fill="black"/>
-          <rect x="9" y="2" width="6" height="6" rx="1" fill="white"/>
-          <rect x="2" y="9" width="6" height="6" rx="1" fill="white"/>
-          <rect x="16" y="9" width="6" height="6" rx="1" fill="white"/>
-          <rect x="9" y="16" width="6" height="6" rx="1" fill="white"/>
-        </svg>
-        Repl
+    <header className="nav">
+      <Link href="/" className="nav-brand" onClick={onHome}>
+        <BrandMark />
+        <span>Repl</span>
       </Link>
-
-      <div style={{ flex: 1 }} />
-
-      <div className="topbar-actions">
-        <Link href="/customize" className="topbar-link">Customize</Link>
-        <Link href="/projects" className="topbar-link">Projects</Link>
-        <Link href="/" className="btn btn-primary" style={{ height: 30, fontSize: 12 }}>
-          + New
-        </Link>
-        <div className="topbar-sep" />
-        {status === "authenticated" && session ? (
-          <div className="topbar-user">
-            {session.user.image ? (
-              <Image src={session.user.image} alt="" width={26} height={26} className="topbar-avatar" />
-            ) : (
-              <div className="topbar-avatar-fallback">{session.user.name?.[0] ?? "?"}</div>
-            )}
-            <button className="topbar-link" style={{ cursor: "pointer" }} onClick={() => signOut()}>
-              Sign out
-            </button>
-          </div>
-        ) : status !== "loading" ? (
-          <button className="btn btn-primary" onClick={() => signIn("google")}>Sign in</button>
-        ) : null}
-      </div>
+      {children}
+      <nav className="nav-links" aria-label="Main">
+        {link("/projects", "Projects")}
+        {link("/customize", "Customize")}
+      </nav>
+      {status === "authenticated" && session ? (
+        <div className="nav-user">
+          {session.user.image ? (
+            <Image src={session.user.image} alt="" width={32} height={32} className="nav-avatar" />
+          ) : (
+            <span className="nav-avatar nav-avatar-letter">{session.user.name?.[0] ?? "?"}</span>
+          )}
+          <button type="button" className="nav-link nav-signout" onClick={() => signOut()}>Sign out</button>
+        </div>
+      ) : status !== "loading" ? (
+        <button type="button" className="btn btn-primary" onClick={() => signIn("google")}>Sign in</button>
+      ) : null}
     </header>
   );
 }
