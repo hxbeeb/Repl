@@ -1,4 +1,4 @@
-import { NextResponse } from "next/server";
+import { after, NextResponse } from "next/server";
 import { db } from "@/lib/db";
 import { fail, readJson, requireUser } from "@/lib/guard";
 import { projectFields } from "@/lib/project-input";
@@ -34,6 +34,7 @@ export async function DELETE(_request: Request, { params }: Context) {
   const project = await db.project.findFirst({ where, select: { sandboxId: true } });
   if (!project) return fail("Project not found.", 404);
   await db.project.deleteMany({ where });
-  if (project.sandboxId) void stopSandbox(project.sandboxId, user.userId).catch(() => {});
+  const { sandboxId } = project;
+  if (sandboxId) after(() => stopSandbox(sandboxId, user.userId).catch(() => {}));
   return NextResponse.json({ ok: true });
 }

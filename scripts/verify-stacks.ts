@@ -5,6 +5,7 @@
  * Needs E2B_API_KEY (read from .env). Sandboxes are removed afterwards.
  */
 import "dotenv/config";
+import { Deadline } from "../lib/deadline";
 import { AppError, runApp, stopSandbox } from "../lib/sandbox";
 import { FIXTURES } from "../tests/fixtures";
 
@@ -15,7 +16,7 @@ async function verify(name: string): Promise<boolean> {
   const started = Date.now();
   const seconds = () => `${Math.round((Date.now() - started) / 1000)}s`;
   try {
-    const run = await runApp({ files: FIXTURES[name], install_commands: [], start_commands: [] }, USER);
+    const run = await runApp({ files: FIXTURES[name], install_commands: [], start_commands: [] }, USER, new Deadline("out of time"));
     try {
       const page = await fetch(run.frontend_url);
       if (!page.ok) throw new Error(`frontend answered ${page.status}`);

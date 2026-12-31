@@ -1,4 +1,5 @@
 import { askGemini, type Tier } from "@/lib/gemini";
+import type { Deadline } from "@/lib/deadline";
 import { EDIT_SYSTEM_PROMPT, FIX_SYSTEM_PROMPT, buildStackContext, buildSystemPrompt } from "@/lib/prompts";
 import { detectLayout, normalizeApp } from "@/lib/stack";
 import type { GeneratedApp, GeneratedFiles, TechConfig } from "@/lib/types";
@@ -44,7 +45,7 @@ export function parseFileBlocks(text: string): FileBlocks {
 const MAX_CONTINUATIONS = 3;
 
 export async function generateApp(
-  tier: Tier, tech: TechConfig, split: boolean, prompt: string
+  tier: Tier, tech: TechConfig, split: boolean, prompt: string, deadline: Deadline
 ): Promise<{ app: GeneratedApp; model: string }> {
   const system = buildSystemPrompt(tech, split);
   const files: GeneratedFiles = {};
@@ -53,7 +54,7 @@ export async function generateApp(
   for (let round = 0; round <= MAX_CONTINUATIONS; round++) {
     const request = round === 0 ? prompt
       : `${prompt}\n\nYou already wrote these files, but the project is not finished:\n\n${filesBlock(files)}\n\nWrite ONLY the files that are still missing, so that every import resolves and both client and backend (if the stack has one) are complete. Then write the END marker.`;
-    const answer = await askGemini({ tier, system, prompt: request, temperature: 0.3 });
+    const answer = await askGemini({ tier, system, prompt: request, temperature: 0.3, deadline });
     const blocks = parseFileBlocks(answer.text);
     Object.assign(files, blocks.files);
     model = answer.model;
@@ -68,7 +69,7 @@ export async function generateApp(
 
 /** Asks for an edit or a fix and applies it. A cut-off answer is refused, not half-applied. */
 export async function changeApp(
-  kind: "edit" | "fix", tier: Tier, input: GeneratedApp, request: string
+  kind: "edit" | "fix", tier: Tier, input: GeneratedApp, request: string, deadline: Deadline
 ): Promise<{ app: GeneratedApp; model: string }> {
   const current = normalizeApp(input);
   const answer = await askGemini({
@@ -76,6 +77,7 @@ export async function changeApp(
     system: kind === "edit" ? EDIT_SYSTEM_PROMPT : FIX_SYSTEM_PROMPT,
     prompt: `Stack:\n${buildStackContext(current.meta)}\n\nCurrent files:\n\n${filesBlock(current.files)}\n\n${request}`,
     temperature: 0.2,
+    deadline,
   });
   return { app: applyChanges(current, answer.text), model: answer.model };
 }

@@ -1,4 +1,5 @@
 import { Sandbox } from "e2b";
+import type { Deadline } from "@/lib/deadline";
 import { detectLayout, isNodeBackend, normalizeApp, replaceBackendUrl, type Layout } from "@/lib/stack";
 import type { GeneratedApp, RunResult } from "@/lib/types";
 
@@ -95,8 +96,10 @@ async function exec(sandbox: Sandbox, cmd: string, cwd = "/home/user", timeoutMs
 }
 
 /** Runs a step that depends on generated code; failure is the app's fault, so fixable. */
-async function step(sandbox: Sandbox, label: string, cmd: string, cwd: string, timeoutMs: number) {
-  const r = await exec(sandbox, cmd, cwd, timeoutMs);
+async function step(deadline: Deadline, sandbox: Sandbox, label: string, cmd: string, cwd: string, timeoutMs: number) {
+  const r = await exec(sandbox, cmd, cwd, deadline.remaining(timeoutMs));
+  // Running out of time is not a bug in the app, so it must not reach the fixer.
+  if (r.exitCode !== 0 && deadline.passed) throw deadline.error();
   if (r.exitCode !== 0) {
     const output = `${r.stdout}\n${r.stderr}`.replace(/\x1b\[[0-9;]*m/g, "").trim();
     throw new AppError(`${label} failed.`, `--- ${label.toUpperCase()} ---\n$ ${cmd}\n${output.slice(-6000)}`);
@@ -116,8 +119,9 @@ async function waitForPort(sandbox: Sandbox, port: number, seconds: number): Pro
   return r.exitCode === 0;
 }
 
-async function requirePort(sandbox: Sandbox, name: string, port: number, seconds: number) {
-  if (await waitForPort(sandbox, port, seconds)) return;
+async function requirePort(deadline: Deadline, sandbox: Sandbox, name: string, port: number, seconds: number) {
+  if (await waitForPort(sandbox, port, Math.ceil(deadline.remaining(seconds * 1000) / 1000))) return;
+  if (deadline.passed) throw deadline.error();
   const log = (await exec(sandbox, `tail -c 6000 ${LOG_DIR}/${name}.log 2>/dev/null || true`)).stdout.trim();
   throw new AppError(
     `The ${name} did not start on port ${port}.`,
@@ -125,7 +129,7 @@ async function requirePort(sandbox: Sandbox, name: string, port: number, seconds
   );
 }
 
-async function startBackend(sandbox: Sandbox, backend: NonNullable<Layout["backend"]>) {
+async function startBackend(deadline: Deadline, sandbox: Sandbox, backend: NonNullable<Layout["backend"]>) {
   const cwd = `${WORKDIR}/${backend.dir}`;
   const mod = backend.entry.replace(/\.py$/, "").replace(/\//g, ".");
   if (isNodeBackend(backend.tech)) {
@@ -135,40 +139,40 @@ async function startBackend(sandbox: Sandbox, backend: NonNullable<Layout["backe
   } else {
     await start(sandbox, "backend", `python3 -m gunicorn ${mod}:app --bind 0.0.0.0:8000 --threads 8`, cwd);
   }
-  await requirePort(sandbox, "backend", 8000, 30);
+  await requirePort(deadline, sandbox, "backend", 8000, 30);
 }
 
 const NPM_INSTALL = "npm install --legacy-peer-deps --no-audit --no-fund --loglevel=error";
 
-async function buildAndServeClient(sandbox: Sandbox, client: NonNullable<Layout["client"]>, files: string[]) {
+async function buildAndServeClient(deadline: Deadline, sandbox: Sandbox, client: NonNullable<Layout["client"]>, files: string[]) {
   const cwd = `${WORKDIR}/${client.dir}`;
   const serve = (dir: string, mode: "spa" | "static") =>
     start(sandbox, "frontend", `node ${STATIC_SERVER} ${dir} ${mode}`, "/home/user");
 
   switch (client.tech) {
     case "nextjs":
-      await step(sandbox, "Production build", "npx next build", cwd, 240_000);
+      await step(deadline, sandbox, "Production build", "npx next build", cwd, 240_000);
       await start(sandbox, "frontend", "npx next start -H 0.0.0.0 -p 3000", cwd);
       break;
     case "react-native":
-      await step(sandbox, "Mobile bundle", `npx expo export --platform web --output-dir ${PUBLIC_DIR}`, cwd, 240_000);
+      await step(deadline, sandbox, "Mobile bundle", `npx expo export --platform web --output-dir ${PUBLIC_DIR}`, cwd, 240_000);
       await serve(PUBLIC_DIR, "spa");
       break;
     case "html-css-js": {
       // No build step, so at least catch syntax errors in browser scripts.
       const scripts = files.filter((f) => f.startsWith(client.dir) && f.endsWith(".js") && !/^(server|api|backend)\b/.test(f));
       for (const file of scripts) {
-        await step(sandbox, `Syntax check of ${file}`,
+        await step(deadline, sandbox, `Syntax check of ${file}`,
           `cp '${file.replace(/'/g, `'\\''`)}' /tmp/check.mjs && node --check /tmp/check.mjs`, WORKDIR, 15_000);
       }
       await serve(cwd, "static");
       break;
     }
     default:
-      await step(sandbox, "Production build", `npx vite build --outDir ${PUBLIC_DIR} --emptyOutDir`, cwd, 180_000);
+      await step(deadline, sandbox, "Production build", `npx vite build --outDir ${PUBLIC_DIR} --emptyOutDir`, cwd, 180_000);
       await serve(PUBLIC_DIR, "spa");
   }
-  await requirePort(sandbox, "frontend", 3000, 40);
+  await requirePort(deadline, sandbox, "frontend", 3000, 40);
 
   const probe = await exec(sandbox, `curl -s -m 20 -o /tmp/home -w '%{http_code}' http://127.0.0.1:3000/; echo; head -c 1500 /tmp/home`);
   if (!/^[23]\d\d/.test(probe.stdout)) {
@@ -177,7 +181,7 @@ async function buildAndServeClient(sandbox: Sandbox, client: NonNullable<Layout[
   }
 }
 
-export async function runApp(input: GeneratedApp, userId: string): Promise<RunResult> {
+export async function runApp(input: GeneratedApp, userId: string, deadline: Deadline): Promise<RunResult> {
   const app = normalizeApp(input);
   const layout = detectLayout(app.files);
   const { client, backend } = layout;
@@ -209,18 +213,18 @@ export async function runApp(input: GeneratedApp, userId: string): Promise<RunRe
 
     // Installs run one after another: memory is tight and parallel ones thrash.
     if (backend && !isNodeBackend(backend.tech)) {
-      await step(sandbox, "Python install", "pip install -q --disable-pip-version-check -r requirements.txt",
+      await step(deadline, sandbox, "Python install", "pip install -q --disable-pip-version-check -r requirements.txt",
         `${WORKDIR}/${backend.dir}`, 180_000);
     }
     const npmDirs = new Set<string>();
     if (backend && isNodeBackend(backend.tech)) npmDirs.add(backend.dir);
     if (client.tech !== "html-css-js") npmDirs.add(client.dir);
-    for (const dir of npmDirs) await step(sandbox, "npm install", NPM_INSTALL, `${WORKDIR}/${dir}`, 240_000);
+    for (const dir of npmDirs) await step(deadline, sandbox, "npm install", NPM_INSTALL, `${WORKDIR}/${dir}`, 240_000);
 
-    if (backend) await startBackend(sandbox, backend);
-    await buildAndServeClient(sandbox, client, Object.keys(files));
+    if (backend) await startBackend(deadline, sandbox, backend);
+    await buildAndServeClient(deadline, sandbox, client, Object.keys(files));
     // The backend may have crashed while the client was building.
-    if (backend) await requirePort(sandbox, "backend", 8000, 2);
+    if (backend) await requirePort(deadline, sandbox, "backend", 8000, 2);
 
     return {
       frontend_url: `https://${sandbox.getHost(3000)}`,

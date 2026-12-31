@@ -1,3 +1,4 @@
+import { Deadline } from "@/lib/deadline";
 import { ApiError, GoogleGenAI, type FinishReason } from "@google/genai";
 
 export type Tier = "flash" | "pro" | "lite";
@@ -30,7 +31,7 @@ export function parseTier(value: unknown): "flash" | "pro" {
 export type GeminiResult = { text: string; model: string; finish: string };
 
 export async function askGemini(opts: {
-  tier: Tier; system: string; prompt: string; temperature: number; maxOutputTokens?: number; json?: boolean;
+  tier: Tier; system: string; prompt: string; temperature: number; maxOutputTokens?: number; json?: boolean; deadline: Deadline;
 }): Promise<GeminiResult> {
   // The SDK's own retries (up to a minute apart) would hold back the fallback.
   const ai = new GoogleGenAI({ apiKey: process.env.GEMINI_API_KEY, httpOptions: { retryOptions: { attempts: 1 } } });
@@ -43,7 +44,7 @@ export async function askGemini(opts: {
     const ready = all.filter((m) => (coolingUntil.get(m) ?? 0) < Date.now());
     for (const model of ready.length ? ready : all) {
       const abort = new AbortController();
-      let timer = setTimeout(() => abort.abort(), FIRST_CHUNK_MS);
+      let timer = setTimeout(() => abort.abort(), opts.deadline.remaining(FIRST_CHUNK_MS));
       try {
         // Streamed because a large app can take minutes, longer than fetch waits for headers.
         const stream = await ai.models.generateContentStream({
@@ -63,7 +64,7 @@ export async function askGemini(opts: {
         let finish: FinishReason | undefined;
         for await (const chunk of stream) {
           clearTimeout(timer);
-          timer = setTimeout(() => abort.abort(), NEXT_CHUNK_MS);
+          timer = setTimeout(() => abort.abort(), opts.deadline.remaining(NEXT_CHUNK_MS));
           for (const part of chunk.candidates?.[0]?.content?.parts ?? []) {
             if (!part.thought) text += part.text ?? "";
           }
@@ -72,6 +73,8 @@ export async function askGemini(opts: {
         if (!text.trim()) throw new Error(`The model returned no text (${finish ?? "unknown reason"}).`);
         return { text, model, finish: finish ?? "none" };
       } catch (error) {
+        // Out of time says nothing about the model, so it gets no cooldown.
+        if (opts.deadline.passed) throw opts.deadline.error();
         lastError = abort.signal.aborted ? new Error("The AI service is not responding. Try again in a minute.") : error;
         coolingUntil.set(model, Date.now() + COOLDOWN_MS);
         const status = error instanceof ApiError ? error.status : 0;

@@ -145,7 +145,7 @@ sets k3s up for this: Traefik off, NodePort range widened to include 80.
 
 Then point DNS: an **A record** for `repl.habeebsaleh.dev` → your EC2 public IP.
 Google sign-in needs HTTPS on a public domain, so put a TLS proxy (Cloudflare,
-Caddy or a load balancer) in front, and allow requests of up to 10 minutes on
+Caddy or a load balancer) in front, and allow requests of up to 5 minutes on
 `/api/generate` and `/api/run`: builds can take that long.
 
 ---
