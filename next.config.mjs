@@ -1,7 +1,8 @@
 /** @type {import('next').NextConfig} */
 const nextConfig = {
   output: "standalone",
-  serverExternalPackages: ["e2b"],
+  // Do not list e2b in serverExternalPackages: it require()s an ES module (chalk),
+  // which crashes at load where Node has that turned off, as on Vercel. Bundling avoids it.
   poweredByHeader: false,
   async headers() {
     return [{
